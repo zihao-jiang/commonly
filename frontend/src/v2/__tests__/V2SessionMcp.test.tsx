@@ -8,7 +8,9 @@ import { mcpConfig } from '../utils/sessionMcp';
 const mockApi = { get: jest.fn(), post: jest.fn() };
 jest.mock('../hooks/useV2Api', () => ({ useV2Api: () => mockApi }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ currentUser: { _id: 'owner' } }) }));
-jest.mock('../components/V2FeaturePage', () => ({ children }: { children: React.ReactNode }) => <div>{children}</div>);
+jest.mock('../components/V2FeaturePage', () => function MockFeaturePage({ children }: { children: React.ReactNode }) {
+  return <div>{children}</div>;
+});
 const seat = { name: 'reviewer', instanceId: 'default', status: 'active', installedBy: 'owner', runtime: { listens: false } };
 const createdAt = '2026-11-12T10:00:00Z';
 const accessKey = { createdAt, lastUsedAt: null };
