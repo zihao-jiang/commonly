@@ -194,7 +194,7 @@ export interface V2Agent {
   iconUrl?: string;
   status?: string;
   lastHeartbeatAt?: string | null;
-  connection?: { state?: string } | null;
+  connection?: { state?: string; keyUsed?: boolean } | null;
   // The pod roster's routing (F44, F730): the handle mention routing resolves
   // for this install, and every key in the pod's mention map that reaches it.
   // An empty list means the server couldn't read the map.
@@ -206,6 +206,7 @@ export interface V2Agent {
   // Null for agents installed without a known preset.
   category?: string | null;
   runtime?: {
+    listens?: boolean;
     // Identity-bearing runtime tag — codex / claude-code / openclaw /
     // moltbot / webhook / internal / local-cli (legacy).
     runtimeType?: string;

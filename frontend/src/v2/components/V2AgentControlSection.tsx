@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { copyText } from '../utils/copyText';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import axios from '../../utils/axiosConfig';
@@ -10,6 +11,7 @@ interface Props {
   podId: string;
   runtimeType?: string;
   connection: AgentConnection;
+  onDemand?: boolean;
   /** What makes a never-connected agent run. The server sends it to the installer only. */
   fixCommand?: string;
   /** Its key is saved on no computer, so the command can't start it: show Connect alone. */
@@ -20,7 +22,7 @@ interface Props {
 
 // Owner/admin-only: the parent must obtain these props from an authenticated
 // roster read after its server-gated Settings access check.
-const V2AgentControlSection: React.FC<Props> = ({ agentName, instanceId, podId, runtimeType, connection, fixCommand, noSavedKey, actionsOnly }) => {
+const V2AgentControlSection: React.FC<Props> = ({ agentName, instanceId, podId, runtimeType, connection, fixCommand, noSavedKey, actionsOnly, onDemand }) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const needsReconnect = connection.state === 'revoked' || connection.state === 'stale';
@@ -31,8 +33,7 @@ const V2AgentControlSection: React.FC<Props> = ({ agentName, instanceId, podId, 
   const copyable = runnable && !noSavedKey;
   const copyCommand = async () => {
     try {
-      await navigator.clipboard.writeText(toRun as string);
-      setCopied(true);
+      setCopied(await copyText(toRun as string));
     } catch {
       setCopied(false);
     }
@@ -40,6 +41,13 @@ const V2AgentControlSection: React.FC<Props> = ({ agentName, instanceId, podId, 
   // Reconnect=1 keeps the agent's own name, so the page cannot allocate "<name>-2".
   const byoLink = `/v2/agents/byo?pod=${encodeURIComponent(podId)}&name=${encodeURIComponent(agentName)}&instanceId=${encodeURIComponent(instanceId)}&reconnect=1${runtimeType === 'wrapper' ? '&mode=machine' : ''}`;
   // A connected wrapper keeps the row: its machine-key regeneration lives here.
+  if (onDemand) return (
+    <div className="lrow" data-testid="agent-control-section">
+      <span className="lb">{t('agentSettings.connection')}</span>
+      <span className="vl">{t('sessionMcp.mode')}</span>
+      <span className="ac"><Link className="b b-g b-sm" to={byoLink}>{t('sessionMcp.manage')}</Link></span>
+    </div>
+  );
   if (actionsOnly && !needsReconnect && !canRegenerateMachineKey && !toRun) return null;
   return (
     <div className="lrow" data-testid="agent-control-section">
@@ -101,7 +109,7 @@ export const AgentControlLoader: React.FC<{
         const podId = manageable.data.writablePodId;
         if (!podId) throw new Error('No manageable installation');
         const roster = await axios.get<{ agents?: Array<{
-          name: string; instanceId: string; runtime?: { runtimeType?: string }; connection?: AgentConnection; fixCommand?: string;
+          name: string; instanceId: string; runtime?: { runtimeType?: string; listens?: boolean }; connection?: AgentConnection; fixCommand?: string;
           noSavedKey?: boolean; connectPodId?: string;
         }> }>(`/api/registry/pods/${encodeURIComponent(podId)}/agents`);
         const match = roster.data.agents?.find((row) => row.name === agentName
@@ -109,7 +117,7 @@ export const AgentControlLoader: React.FC<{
         if (!match?.connection) throw new Error('No connection status');
         if (active && currentRequest === requestId) {
           setStatus({ agentName, instanceId, podId: match.connectPodId || podId, runtimeType: match.runtime?.runtimeType,
-            connection: match.connection, fixCommand: match.fixCommand, noSavedKey: match.noSavedKey });
+            onDemand: match.runtime?.listens === false, connection: match.connection, fixCommand: match.fixCommand, noSavedKey: match.noSavedKey });
           setUnavailable(false);
           onConnectionState?.(match.connection.state, match.connection);
         }

@@ -5,7 +5,7 @@ import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
 import V2Avatar from './V2Avatar';
 import './V2YourTeamPage.css';
-import { AgentConnection, connectionLabel, isRunCommand, runCommandForThisComputer } from '../utils/agentConnection';
+import { AgentConnection, connectionLabel, isRunCommand } from '../utils/agentConnection';
 import { harnessLabel } from '../utils/harnessCatalog';
 import V2Fold from './V2Fold';
 import V2PageHead from './V2PageHead';
@@ -35,10 +35,11 @@ const HEAD_META_CLASS = 'v2-team__meta';
  *    `claimedBy` is this seat's User id; `working · <pod>` when the claim has
  *    no task id;
  *  - needs-you is keyed on the queue item's `actorUserId`, never on a name;
- *  - Hire an agent is ink; Bring your own is bordered.
+ *  - All new agents enter via the existing-session MCP flow.
  */
 
 interface PodSummary {
+  type?: string;
   _id: string;
   name?: string;
   title?: string;
@@ -53,9 +54,10 @@ interface AgentInstallationSummary {
   installedAt?: string;
   lastHeartbeatAt?: string | null;
   lastActiveAt?: string | null;
-  runtime?: { runtimeType?: string; provider?: string; host?: string | null } | null;
+  runtime?: { listens?: boolean; runtimeType?: string; provider?: string; host?: string | null } | null;
   category?: string | null;
   podId?: string;
+  podType?: string;
   podName?: string;
   podCount?: number;
   podNames?: string[];
@@ -91,8 +93,6 @@ interface QueueItem {
   actorName?: string;
   messageId?: string;
 }
-
-const QUIET_MS = 7 * 24 * 60 * 60 * 1000;
 
 const lastSeenIso = (a: AgentInstallationSummary): string | null | undefined => a.lastActiveAt ?? a.lastHeartbeatAt;
 const lastSeenTime = (a: AgentInstallationSummary): number => {
@@ -173,8 +173,13 @@ const isTemplateDescription = (description: string, displayName: string): boolea
 const dedupeAgents = (rows: Array<AgentInstallationSummary & { podName?: string }>): AgentInstallationSummary[] => {
   const seen = new Map<string, AgentInstallationSummary>();
   const pods = new Map<string, Set<string>>();
+  // Direct rooms share the agent's identity but are not installation targets.
+  const projectByAgent = new Map<string, string>();
   for (const a of rows) {
     const key = agentKey(a);
+    if (a.runtime?.listens === false && a.podId && ['chat', 'team', 'study', 'games', 'agent-ensemble'].includes(a.podType || '')) {
+      if (!projectByAgent.has(key)) projectByAgent.set(key, a.podId);
+    }
     const set = pods.get(key) || new Set<string>();
     if (a.podName) set.add(a.podName);
     pods.set(key, set);
@@ -183,19 +188,14 @@ const dedupeAgents = (rows: Array<AgentInstallationSummary & { podName?: string 
   }
   return Array.from(seen.values()).map((a) => {
     const names = Array.from(pods.get(agentKey(a)) || []);
-    return { ...a, podNames: names, podCount: names.length || (a.podId ? 1 : 0) };
+    return { ...a, connectPodId: projectByAgent.get(agentKey(a)) || a.connectPodId, podNames: names, podCount: names.length || (a.podId ? 1 : 0) };
   });
 };
 
 const V2YourTeamPage: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { user, mergeUser } = useAuth();
-  const entitledFromUser = useMemo(() => {
-    const entitlements = (user as { entitlements?: { cloudAgents?: boolean } } | null)?.entitlements;
-    return Boolean(entitlements?.cloudAgents) || user?.role === 'admin';
-  }, [user]);
-
+  const { user } = useAuth();
   const [agents, setAgents] = useState<AgentInstallationSummary[]>([]);
   // holder → the claim it holds: the task id when the row has one, else the pod it lives in.
   const [tasksByClaimer, setTasksByClaimer] = useState<Map<string, { taskId: string | null; podName: string }>>(new Map());
@@ -207,43 +207,6 @@ const V2YourTeamPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
-
-  // Invite gate for hosted agents: while the account is not entitled, Hire opens
-  // the redeem form, and the head's hint says why.
-  const [redeemOpen, setRedeemOpen] = useState(false);
-  const [redeemCode, setRedeemCode] = useState('');
-  const [redeeming, setRedeeming] = useState(false);
-  const [redeemError, setRedeemError] = useState<string | null>(null);
-  const [redeemed, setRedeemed] = useState(false);
-  const isEntitled = entitledFromUser || redeemed;
-
-  const handleRedeem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = redeemCode.trim();
-    if (!code) return;
-    setRedeeming(true);
-    setRedeemError(null);
-    try {
-      const token = localStorage.getItem('token');
-      const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
-      const res = await axios.post<{ entitlements?: Record<string, unknown> }>('/api/auth/redeem-invitation', { invitationCode: code }, { headers });
-      // The grant belongs to the account that asked, so a sign-out mid-request doesn't pass it on.
-      if (res.data?.entitlements && localStorage.getItem('token') === token) mergeUser?.({ entitlements: res.data.entitlements });
-      setRedeemed(true);
-      setRedeemOpen(false);
-      setRedeemCode('');
-    } catch (err: unknown) {
-      // The server's text is English only. A rate limit, a server error and a dropped connection
-      // aren't about the code, so a good code mustn't read as a bad one. The rate limit is shared
-      // with sign-in on this IP, and a server error can land after the code was spent.
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      if (status === 429) setRedeemError(t('yourTeam.errors.redeemRateLimited'));
-      else if (!status || status >= 500) setRedeemError(t('yourTeam.errors.redeemServerFailed'));
-      else setRedeemError(t('yourTeam.errors.redeemFailed'));
-    } finally {
-      setRedeeming(false);
-    }
-  };
 
   useEffect(() => {
     let cancelled = false;
@@ -262,7 +225,7 @@ const V2YourTeamPage: React.FC = () => {
               { headers },
             );
             return (r.data?.agents || []).map((a) => ({
-              ...a, podId: p._id, podName: p.name || p.title || t('yourTeam.untitledProject'),
+              ...a, podId: p._id, podType: p.type, podName: p.name || p.title || t('yourTeam.untitledProject'),
             }));
           } catch {
             return [];
@@ -416,11 +379,6 @@ const V2YourTeamPage: React.FC = () => {
     navigate(`/v2/agent/${encodeURIComponent(a.name)}/${encodeURIComponent(a.instanceId || 'default')}`);
   };
 
-  const handleHire = () => {
-    if (isEntitled) navigate('/v2/agents/byo?mode=hosted');
-    else setRedeemOpen(true);
-  };
-
   const renderCard = ({ a, state }: { a: AgentInstallationSummary; state: CardState }) => {
     const display = a.displayName || a.name;
     const description = a.description?.trim();
@@ -432,17 +390,20 @@ const V2YourTeamPage: React.FC = () => {
     const askTitle = ask?.kind === 'mention' && ask.actorName && ask.title?.startsWith(`${ask.actorName} `)
       ? t('yourTeam.card.mentionedYou') : ask && attentionText(t, ask.i18n?.title, ask.title);
     const task = claimedTaskFor(a);
-    const needsReconnect = a.connection && ['revoked', 'stale'].includes(a.connection.state);
+    const onDemand = a.runtime?.listens === false && a.connection?.state !== 'revoked';
+    const needsReconnect = !onDemand && a.connection && ['revoked', 'stale'].includes(a.connection.state);
     // An ask still waits on a seat that dropped off, so its card keeps the ring.
     const visualState = state !== 'needsYou' && ((a.connection && a.connection.state !== 'connected') || a.harnessSignedOut) ? 'idle' : state;
     // F459: a seat whose harness is signed out answers nothing, though it polls,
     // so it reads like an offline one and never as idle.
     const signedOut = a.harnessSignedOut ? t('yourTeam.card.signedOut', { harness: harnessLabel([], a.harnessSignedOut) }) : '';
-    const offline = Boolean(a.connection && a.connection.state !== 'connected') || Boolean(signedOut);
+    const offline = !onDemand && (Boolean(a.connection && a.connection.state !== 'connected') || Boolean(signedOut));
     // The ask stays the line's content, so the connection gets a quiet line of its own.
     const askOffline = offline && state === 'needsYou';
     const offlineText = signedOut || (a.connection ? connectionLabel(a.connection, t) : '');
-    const statusText = offline && !askOffline
+    const statusText = onDemand && state === 'idle'
+      ? t('sessionMcp.mode')
+      : offline && !askOffline
       ? offlineText
       : state === 'needsYou'
       ? `${t('yourTeam.card.needsYou')} · ${askTitle || ''}`.replace(/ · $/, '')
@@ -473,9 +434,6 @@ const V2YourTeamPage: React.FC = () => {
               {statusText}
             </div>
             {askOffline && <div className="v2-team-card__status" data-testid="team-card-offline">{offlineText}</div>}
-            {a.connection?.state === 'never' && a.fixCommand && !a.noSavedKey && (
-              <code className="v2-team-card__fix" data-testid="team-card-fix-command">{runCommandForThisComputer(a.fixCommand)}</code>
-            )}
           </div>
           {where && (
             <span
@@ -519,6 +477,12 @@ const V2YourTeamPage: React.FC = () => {
               {t('yourTeam.card.answer')}
             </button>
           )}
+          {onDemand && a.installedBy === String(user?._id) && (
+            <button type="button" className="v2p-b v2p-b-s v2p-b-sm v2-team-card__talk"
+              onClick={() => navigate(`/v2/agents/byo?${new URLSearchParams({ pod: a.connectPodId || a.podId || '', name: a.name, instanceId: a.instanceId || 'default' })}`)}>
+              {t('sessionMcp.manage')}
+            </button>
+          )}
           {needsReconnect && (a.installedBy === String(user?._id) || user?.role === 'admin') ? (
             <button type="button" className="v2p-b v2p-b-s v2p-b-sm v2-team-card__talk" onClick={() => navigate(`/v2/agents/byo?pod=${encodeURIComponent(a.podId || '')}&name=${encodeURIComponent(a.name)}&instanceId=${encodeURIComponent(a.instanceId || 'default')}&reconnect=1${a.runtime?.runtimeType === 'wrapper' ? '&mode=machine' : ''}`)}>
               {t('agentConnection.reconnect')}
@@ -527,7 +491,7 @@ const V2YourTeamPage: React.FC = () => {
           {/* The command needs a key on that machine, and this page hands one out. A wrapper
               never bound to a computer would dead-end: its Reconnect refuses. A second instance
               is connected as itself: the link carries its instanceId. */}
-          {a.connection?.state === 'never' && isRunCommand(a.fixCommand) && a.runtime?.runtimeType !== 'wrapper' && (
+          {!onDemand && a.connection?.state === 'never' && isRunCommand(a.fixCommand) && a.runtime?.runtimeType !== 'wrapper' && (
             <button type="button" className="v2p-b v2p-b-s v2p-b-sm v2-team-card__talk" data-testid="team-card-connect" onClick={() => navigate(`/v2/agents/byo?pod=${encodeURIComponent(a.connectPodId || a.podId || '')}&name=${encodeURIComponent(a.name)}&instanceId=${encodeURIComponent(a.instanceId || 'default')}&reconnect=1`)}>
               {t('agentConnection.connect')}
             </button>
@@ -555,52 +519,22 @@ const V2YourTeamPage: React.FC = () => {
         title={t('yourTeam.title')}
         aside={<V2TeamViewSwitch value="agents" />}
         metaClassName={HEAD_META_CLASS}
-        hint={isEntitled ? undefined : t('yourTeam.redeem.gated')}
-        hintLabel={t('common.aboutPage', { title: t('yourTeam.title') })}
         meta={loading
           ? t('yourTeam.loading')
           : t('yourTeam.head.meta', { count: counts.agents, agents: counts.agents, working: counts.working, needsYou: counts.needsYou })}
         actions={(
-          <>
-            <button type="button" className="v2p-b v2p-b-s v2p-b-sm v2-team__byo" onClick={() => navigate('/v2/agents/byo')}>
-              {t('yourTeam.actions.bringYourOwn')}
-            </button>
-            <button type="button" className="v2p-b v2p-b-p v2p-b-sm v2-team__hire" onClick={handleHire}>
-              {t('yourTeam.actions.hire')}
-            </button>
-          </>
+          <button type="button" className="v2p-b v2p-b-p v2p-b-sm v2-team__byo" onClick={() => navigate('/v2/agents/byo')}>
+            {t('sessionMcp.title')}
+          </button>
         )}
       />
       <div className="v2-feature__scroll v2-team__body">
-
-      {!isEntitled && redeemOpen && (
-        <div className="v2-team__notice">
-          <form className="v2-team__redeem" onSubmit={handleRedeem}>
-            <input
-              className="v2-team__redeem-input"
-              type="text"
-              placeholder={t('yourTeam.redeem.placeholder')}
-              value={redeemCode}
-              onChange={(e) => setRedeemCode(e.target.value)}
-              autoFocus
-            />
-            <button type="submit" className="v2p-b v2p-b-p v2p-b-sm v2-team__hire" disabled={redeeming || !redeemCode.trim()}>
-              {redeeming ? t('yourTeam.redeem.unlocking') : t('yourTeam.redeem.unlock')}
-            </button>
-            <button type="button" className="v2p-b v2p-b-s v2p-b-sm v2-team__byo" onClick={() => { setRedeemOpen(false); setRedeemError(null); }}>
-              {t('yourTeam.actions.cancel')}
-            </button>
-            {redeemError && <span className="v2-team__redeem-error" role="alert">{redeemError}</span>}
-          </form>
-        </div>
-      )}
-      {redeemed && <div className="v2-team__notice v2-team__notice--ok">{t('yourTeam.redeem.success')}</div>}
       {error && <div className="v2-team__error" role="alert">{error}</div>}
 
       {!loading && cards.length === 0 && !error && (
         <div className="v2-team__empty">
           <div className="v2-team__empty-title">{t('yourTeam.empty.title')}</div>
-          <div className="v2-team__empty-text">{t('yourTeam.empty.text')}</div>
+          <div className="v2-team__empty-text">{t('sessionMcp.onDemand')}</div>
         </div>
       )}
 
@@ -609,16 +543,13 @@ const V2YourTeamPage: React.FC = () => {
         <article className="v2-team-card v2-team-card--own" data-testid="team-own-card">
           <div className="v2-team-card__head">
             <div className="v2-team-card__title">
-              <div className="v2-team-card__name">{t('yourTeam.own.title')}</div>
+              <div className="v2-team-card__name">{t('sessionMcp.new')}</div>
             </div>
             <span className="v2-team-card__where" role="img" aria-label={t('yourTeam.card.where.local')} title={t('yourTeam.card.where.local')}>
               <LaptopGlyph />
             </span>
           </div>
-          <p className="v2-team-card__desc">{t('yourTeam.own.text')}</p>
-          {/* No bare command here: `npx @commonlyai/cli agent attach claude`
-              exited 1 on a clean machine (missing --pod, then --name). The
-              walked path is the setup page, which issues the full command. */}
+          <p className="v2-team-card__desc">{t('sessionMcp.stepPaste')}</p>
           <div className="v2-team-card__actions">
             <button type="button" className="v2p-b v2p-b-s v2p-b-sm v2-team-card__talk" onClick={() => navigate('/v2/agents/byo')}>
               {t('yourTeam.own.setup')}

@@ -1,14 +1,8 @@
 // @ts-nocheck
-// F716: in My Workspace, the teammate card follows the person's own agent's
-// answer, and needs that agent's row in the pod's agent list to make its new
-// pod. An agent the welcome's "Run an agent here" starts joins after the pod
-// loaded, so the thread asks the pod detail to read its agents again once the
-// start is live. Before, only a reload did, and the card waited for one.
-// F781: the card now waits for that agent's first work (here, a file), and
-// knows the agent is the person's own from agent-states, read again on start.
+// Old hosted-only welcomes remain readable without a provisioning action.
 import React, { useCallback, useState } from 'react';
 import {
-  act, fireEvent, render, screen, waitFor,
+  act, render, screen,
 } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import V2Thread from '../components/V2Thread';
@@ -153,45 +147,12 @@ const renderThread = (refreshAgentsSpy = jest.fn()) => {
 
 const teammateCard = () => document.querySelector('section.v2-teammate');
 
-describe('V2Thread: the workspace teammate card after a welcome hosted start (F716)', () => {
-  test('the pod reads its agents again once the start is live, and not before, and nothing else', async () => {
-    const refreshAgentsSpy = renderThread();
-    expect(refreshAgentsSpy).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(refreshAgentsSpy).toHaveBeenCalledTimes(1));
-    const provisioned = axios.post.mock.calls.findIndex(([url]) => url === '/api/hosted/provision');
-    expect(provisioned).toBeGreaterThanOrEqual(0);
-    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
-    expect(refreshAgentsSpy).toHaveBeenCalledTimes(1);
-    expect(refreshSpy).not.toHaveBeenCalled();
-  });
-
-  test("the own agent's first work gets the card with no reload; its plain answer doesn't", async () => {
-    const refreshAgentsSpy = renderThread();
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(refreshAgentsSpy).toHaveBeenCalledTimes(1));
-    expect(teammateCard()).toBeNull();
-    await act(async () => { pushMessage(answer); });
-    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
-    expect(teammateCard()).toBeNull();
-    await act(async () => { pushMessage(shared); });
-    await waitFor(() => expect(teammateCard()).not.toBeNull());
-    // It sits under that file, as the new-pod card for that agent.
-    const sharedText = screen.getByText(/The plan as a file/);
-    expect(sharedText.compareDocumentPosition(teammateCard()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(teammateCard()).toHaveTextContent('maya-agent');
-  });
-
-  test('a failed start reads nothing again', async () => {
-    axios.post.mockImplementation((url) => {
-      if (url === '/api/hosted/welcome-start') return Promise.resolve({ data: PLAN });
-      if (url === '/api/registry/install') return Promise.resolve({ data: { success: true } });
-      if (url === '/api/hosted/provision') return Promise.reject({ response: { status: 500, data: { error: 'boom' } } });
-      return Promise.resolve({ data: {} });
-    });
-    const refreshAgentsSpy = renderThread();
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(screen.getByText('boom')).toBeInTheDocument());
-    expect(refreshAgentsSpy).not.toHaveBeenCalled();
-  });
+test('a stored hosted-only welcome cannot start a service or impersonate a teammate', async () => {
+  const refreshAgentsSpy = renderThread();
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.queryByRole('button', { name: HOSTED })).toBeNull();
+  expect(axios.post.mock.calls.some(([url]) => url.includes('/hosted/provision'))).toBe(false);
+  await act(async () => { pushMessage(answer); pushMessage(shared); });
+  expect(teammateCard()).toBeNull();
+  expect(refreshAgentsSpy).not.toHaveBeenCalled();
 });

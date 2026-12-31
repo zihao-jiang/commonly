@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
-import { useAuth } from '../../context/AuthContext';
 import V2PageHead from './V2PageHead';
 import V2Segmented from './V2Segmented';
 import V2TeamViewSwitch from './V2TeamViewSwitch';
@@ -69,18 +68,12 @@ const isToday = (date: Date, now: Date) => date.toDateString() === now.toDateStr
 const V2AgentHealthPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<AgentHealthResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const requested = params.get('window') || '';
-
-  const entitled = useMemo(() => {
-    const entitlements = (user as { entitlements?: { cloudAgents?: boolean } } | null)?.entitlements;
-    return Boolean(entitlements?.cloudAgents) || user?.role === 'admin';
-  }, [user]);
 
   useEffect(() => {
     let cancelled = false;
@@ -155,18 +148,9 @@ const V2AgentHealthPage: React.FC = () => {
       title={t('yourTeam.title')}
       aside={<V2TeamViewSwitch value="health" />}
       actions={(
-        <>
-          <button type="button" className="v2p-b v2p-b-s v2p-b-sm" onClick={() => navigate('/v2/agents/byo')}>
-            {t('yourTeam.actions.bringYourOwn')}
-          </button>
-          <button
-            type="button"
-            className="v2p-b v2p-b-p v2p-b-sm"
-            onClick={() => navigate(entitled ? '/v2/agents/byo?mode=hosted' : '/v2/agents')}
-          >
-            {t('yourTeam.actions.hire')}
-          </button>
-        </>
+        <button type="button" className="v2p-b v2p-b-p v2p-b-sm" onClick={() => navigate('/v2/agents/byo')}>
+          {t('sessionMcp.title')}
+        </button>
       )}
     />
   );
@@ -194,9 +178,9 @@ const V2AgentHealthPage: React.FC = () => {
         <button
           type="button"
           className="v2p-b v2p-b-p v2p-b-sm"
-          onClick={() => navigate(entitled ? '/v2/agents/byo?mode=hosted' : '/v2/agents')}
+          onClick={() => navigate('/v2/agents/byo')}
         >
-          {t('yourTeam.actions.hire')}
+          {t('sessionMcp.title')}
         </button>
       </div>
       </>

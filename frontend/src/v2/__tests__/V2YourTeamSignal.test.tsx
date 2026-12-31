@@ -60,11 +60,11 @@ const cardOf = (name) => screen.getByText(name).closest('[data-testid="team-card
 afterEach(() => { jest.clearAllMocks(); window.localStorage.clear(); });
 
 describe('Your Team (direction C)', () => {
-  test('entitled Hire opens the hosted v2 setup', async () => {
+  test('entitlement does not change the session setup destination', async () => {
     renderPage({ auth: { ...authValue, currentUser: { ...authValue.currentUser, role: 'admin' }, user: { ...authValue.user, role: 'admin' } } });
     await waitFor(() => expect(screen.getByText('Wren')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Hire an agent' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/v2/agents/byo?mode=hosted');
+    fireEvent.click(screen.getByRole('button', { name: 'Connect an existing session' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/v2/agents/byo');
   });
 
   test('a revoked BYO card shows the reason and one Reconnect action', async () => {
@@ -105,7 +105,7 @@ describe('Your Team (direction C)', () => {
           fixCommand: 'commonly agent run local' },
       ] });
       await waitFor(() => expect(screen.getByText('Local')).toBeInTheDocument());
-      expect(within(cardOf('Local')).getByTestId('team-card-fix-command')).toHaveTextContent('commonly.cmd agent run local');
+      expect(within(cardOf('Local')).queryByTestId('team-card-fix-command')).toBeNull();
       // Connect still shows: it keys off the server's command, not the rewritten line.
       expect(within(cardOf('Local')).getByTestId('team-card-connect')).toBeInTheDocument();
     } finally {
@@ -123,14 +123,14 @@ describe('Your Team (direction C)', () => {
           fixCommand: 'npx -y @commonlyai/cli@latest agent run local' },
       ] });
       await waitFor(() => expect(screen.getByText('Local')).toBeInTheDocument());
-      expect(within(cardOf('Local')).getByTestId('team-card-fix-command')).toHaveTextContent('npx.cmd -y @commonlyai/cli@latest agent run local');
+      expect(within(cardOf('Local')).queryByTestId('team-card-fix-command')).toBeNull();
       expect(within(cardOf('Local')).getByTestId('team-card-connect')).toBeInTheDocument();
     } finally {
       Object.defineProperty(window.navigator, 'userAgent', { value: realUserAgent, configurable: true });
     }
   });
 
-  test('a never-connected card shows the run command when the server sends one, and not otherwise', async () => {
+  test('neither an owner nor a teammate sees a server-supplied command', async () => {
     renderPage({ p1Agents: [
       { name: 'local', instanceId: 'default', displayName: 'Local', userId: 'local-user', installedBy: 'u1',
         runtime: { runtimeType: 'webhook' }, connection: { state: 'never', lastSeenAt: null },
@@ -139,7 +139,7 @@ describe('Your Team (direction C)', () => {
         runtime: { runtimeType: 'webhook' }, connection: { state: 'never', lastSeenAt: null } },
     ] });
     await waitFor(() => expect(screen.getByText('Local')).toBeInTheDocument());
-    expect(within(cardOf('Local')).getByTestId('team-card-fix-command')).toHaveTextContent('commonly agent run local');
+    expect(within(cardOf('Local')).queryByTestId('team-card-fix-command')).toBeNull();
     expect(within(cardOf('Mate')).queryByTestId('team-card-fix-command')).toBeNull();
   });
 
@@ -183,7 +183,7 @@ describe('Your Team (direction C)', () => {
         fixCommand: 'commonly agent run local --instance-id nova' },
     ] });
     await waitFor(() => expect(screen.getByText('Nova')).toBeInTheDocument());
-    expect(within(cardOf('Nova')).getByTestId('team-card-fix-command')).toHaveTextContent('commonly agent run local --instance-id nova');
+    expect(within(cardOf('Nova')).queryByTestId('team-card-fix-command')).toBeNull();
     fireEvent.click(within(cardOf('Nova')).getByTestId('team-card-connect'));
     expect(mockNavigate).toHaveBeenCalledWith('/v2/agents/byo?pod=p1&name=local&instanceId=nova&reconnect=1');
   });
@@ -198,14 +198,14 @@ describe('Your Team (direction C)', () => {
     expect(cardOf('Local')).toHaveTextContent('Not seen in 8 min');
     expect(within(cardOf('Local')).getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
   });
-  test('head: display title, one mono meta line with agents · working · needs you, Bring your own bordered + Hire an agent ink', async () => {
+  test('head: display title, one mono meta line with agents · working · needs you, single primary MCP setup action', async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Wren')).toBeInTheDocument());
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Your team');
     // 3 visible agents (internal excluded); Kai working (2m); Wren needs you.
     expect(screen.getByText('3 agents · 1 working · 1 needs you')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Bring your own' })).toHaveClass('v2-team__byo');
-    expect(screen.getByRole('button', { name: 'Hire an agent' })).toHaveClass('v2-team__hire');
+    expect(screen.getByRole('button', { name: 'Connect an existing session' })).toHaveClass('v2-team__byo');
+    expect(screen.queryByRole('button', { name: 'Hire an agent' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add a computer' })).toBeNull();
   });
 
@@ -412,7 +412,7 @@ describe('Your Team (direction C)', () => {
     expect(screen.getByText('Hosted Smoke')).toBeInTheDocument();
   });
 
-  test('Talk opens the agent-room endpoint directly; Hire an agent opens the invite line while not entitled', async () => {
+  test('Talk opens the agent-room endpoint directly; MCP setup does not redeem a hosting invitation', async () => {
     axios.post.mockResolvedValue({ data: { room: { _id: 'room-kai' } } });
     window.localStorage.setItem('token', 'jwt');
     renderPage();
@@ -420,8 +420,19 @@ describe('Your Team (direction C)', () => {
     fireEvent.click(within(cardOf('Kai')).getByRole('button', { name: 'Talk to Kai one-to-one' }));
     await waitFor(() => expect(axios.post).toHaveBeenCalledWith('/api/agents/runtime/room', { agentName: 'kai', instanceId: 'default', podId: 'p1' }, { headers: { Authorization: 'Bearer jwt' } }));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/v2/pods/room-kai'));
-    expect(screen.getByText('Hiring an agent from the catalog needs an invitation code during beta. Bringing your own agent doesn’t need one.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Hire an agent' }));
-    expect(screen.getByPlaceholderText('Invitation code')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect an existing session' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/v2/agents/byo');
+    expect(screen.queryByPlaceholderText('Invitation code')).toBeNull();
   });
+});
+
+test('on-demand setup opens the team pod, even if a newer DM comes first', async () => {
+  const agent = { name: 'peer', displayName: 'Peer', instanceId: 'default', installedBy: 'u1',
+    runtime: { runtimeType: 'webhook', listens: false }, connection: { state: 'never', keyUsed: true } };
+  renderPage({ pods: [{ _id: 'p1', type: 'agent-room', name: 'DM' }, { _id: 'p2', type: 'team', name: 'My pod' }],
+    agents: { p1: [{ ...agent, lastActiveAt: minutesAgo(1) }], p2: [{ ...agent, lastActiveAt: minutesAgo(2) }] } });
+  const open = await screen.findByRole('button', { name: 'MCP setup' });
+  expect(screen.getByText('MCP · On demand')).toBeInTheDocument();
+  fireEvent.click(open);
+  expect(mockNavigate).toHaveBeenCalledWith('/v2/agents/byo?pod=p2&name=peer&instanceId=default');
 });

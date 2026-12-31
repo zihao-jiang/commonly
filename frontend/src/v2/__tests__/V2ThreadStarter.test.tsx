@@ -531,7 +531,7 @@ describe('V2Thread just-created Pod starter panel', () => {
     axios.get.mockResolvedValue({ data: {} });
   });
 
-  test('renders one-click hosted and bring-your-own buttons with no subtitle copy', async () => {
+  test('offers only session setup even when hosted starts are available', async () => {
     const token = 'd'.repeat(32);
     sessionStorage.setItem('v2.justCreated.p1', '1');
     axios.post.mockResolvedValueOnce({ data: { token } });
@@ -541,8 +541,8 @@ describe('V2Thread just-created Pod starter panel', () => {
     renderChat(makeDetail());
 
     expect(await screen.findByText('Your pod is ready')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Run it here' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Bring your own' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run it here' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Connect an existing session' })).toBeInTheDocument();
     expect(screen.queryByText('Bring in people or an agent, or start the conversation yourself.')).not.toBeInTheDocument();
     expect(axios.post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
@@ -558,18 +558,8 @@ describe('V2Thread just-created Pod starter panel', () => {
     expect(await screen.findByLabelText('Invite link for this pod')).toHaveValue(inviteUrl);
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(inviteUrl));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Run it here' }));
-    await waitFor(() => expect(axios.post).toHaveBeenCalledWith(
-      '/api/registry/install',
-      expect.objectContaining({
-        agentName: 'solo-user-p1', podId: 'p1', config: { runtime: { runtimeType: 'hosted' } },
-      }),
-      expect.any(Object),
-    ));
-    await waitFor(() => expect(axios.post).toHaveBeenCalledWith(
-      '/api/hosted/provision', { agentName: 'solo-user-p1' }, expect.any(Object),
-    ));
-    expect(screen.getByRole('button', { name: 'Starting agent…' })).toBeDisabled();
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(axios.get.mock.calls.some(([url]) => String(url).includes('/hosted/'))).toBe(false);
   });
 
   test('bring-your-own opens setup with this pod selected when hosting is unavailable', async () => {
@@ -578,55 +568,18 @@ describe('V2Thread just-created Pod starter panel', () => {
     axios.get.mockResolvedValue({ data: { configured: false } });
     renderChat(makeDetail());
 
-    expect(await screen.findByRole('button', { name: 'Bring your own' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Connect an existing session' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run it here' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Bring your own' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect an existing session' }));
     expect(screen.getByTestId('current-path')).toHaveTextContent('/v2/agents/byo?pod=p1');
   });
 
-  test('native hosted status marks the agent running after the one-click start', async () => {
+  test('no model or computer is provisioned while navigating to MCP setup', async () => {
     sessionStorage.setItem('v2.justCreated.p1', '1');
-    axios.post.mockResolvedValueOnce({ data: { token: 'c'.repeat(32) } });
-    axios.get.mockImplementation((url) => Promise.resolve({
-      data: url === '/api/hosted/pod-start-availability'
-        ? { configured: true }
-        : url.startsWith('/api/hosted/status?') ? { runtime: { ready: true } } : {},
-    }));
-    const detail = makeDetail();
-    renderChat(detail);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Run it here' }));
-    expect(await screen.findByRole('button', { name: 'Agent running' })).toBeInTheDocument();
-    expect(detail.refresh).toHaveBeenCalled();
-  });
-
-  test('a delayed hosted status from another pod cannot mark this pod running', async () => {
-    sessionStorage.setItem('v2.justCreated.p1', '1');
-    sessionStorage.setItem('v2.justCreated.p2', '1');
-    let resolveStatus;
-    const delayedStatus = new Promise((resolve) => { resolveStatus = resolve; });
-    axios.post.mockResolvedValue({ data: { token: 'f'.repeat(32) } });
-    axios.get.mockImplementation((url) => {
-      if (url === '/api/hosted/pod-start-availability') return Promise.resolve({ data: { configured: true } });
-      if (url.startsWith('/api/hosted/status?')) return delayedStatus;
-      return Promise.resolve({ data: {} });
-    });
-    const wrap = (detail) => (
-      <AuthContext.Provider value={authValue}>
-        <MemoryRouter><V2Thread detail={detail} /></MemoryRouter>
-      </AuthContext.Provider>
-    );
-    const view = render(wrap(makeDetail()));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run it here' }));
-    await waitFor(() => expect(axios.get).toHaveBeenCalledWith(
-      '/api/hosted/status?agentName=solo-user-p1', expect.any(Object),
-    ));
-
-    view.rerender(wrap(makeDetail({ pod: { _id: 'p2', name: 'Second', type: 'chat' } })));
-    expect(await screen.findByRole('button', { name: 'Run it here' })).toBeEnabled();
-    await act(async () => { resolveStatus({ data: { runtime: { ready: true } } }); });
-    expect(screen.getByRole('button', { name: 'Run it here' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Agent running' })).not.toBeInTheDocument();
+    renderChat(makeDetail());
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect an existing session' }));
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/v2/agents/byo?pod=p1');
+    expect(axios.post.mock.calls.filter(([url]) => /hosted|machines|registry/.test(url))).toEqual([]);
   });
 
   test('stays absent without the flag or after messages arrive', async () => {

@@ -218,13 +218,12 @@ describe('the bar and Scout\'s welcome name the same first step', () => {
   };
   const inked = () => [...document.querySelectorAll('.v2-chat__start--primary')].map((key) => key.textContent);
 
-  test('no pick: the bar offers both choices and Scout inks the same two', async () => {
+  test('the first step always leads to an existing session', async () => {
     mockTasks = starterTasks(false, false);
     renderThread({ messages: [welcome] });
-    expect(await screen.findByTestId('get-started-choice')).toBeInTheDocument();
-    expect(screen.getByTestId('get-started-run-hosted')).toHaveTextContent('Run an agent here');
-    expect(screen.getByTestId('get-started-connect')).toHaveTextContent('Connect your own agent');
-    expect(inked()).toEqual(['Run an agent here', 'Connect an agent I already use']);
+    expect(await screen.findByTestId('get-started-connect')).toBeInTheDocument();
+    expect(screen.queryByTestId('get-started-run-hosted')).toBeNull();
+    expect(inked()).toEqual(['Connect an agent I already use']);
   });
 
   test('asked to connect their own: the bar\'s step 1 is connecting, and the hosted start is no longer inked', async () => {
@@ -238,28 +237,6 @@ describe('the bar and Scout\'s welcome name the same first step', () => {
     expect(step).toHaveTextContent('Connect your first agent');
     expect(screen.queryByTestId('get-started-choice')).not.toBeInTheDocument();
     expect(inked()).toEqual(['Open Bring your own']);
-  });
-
-  test('a hosted start from the bar shows "Starting…" in the bar and takes no second press', async () => {
-    mockTasks = starterTasks(false, false);
-    mockPost = () => new Promise(() => {});
-    renderThread({ messages: [welcome] });
-    fireEvent.click(await screen.findByTestId('get-started-run-hosted'));
-    const step = await screen.findByTestId('get-started-connect');
-    await waitFor(() => expect(step).toHaveTextContent('Starting'));
-    expect(step).toBeDisabled();
-    expect(step).toHaveAttribute('aria-busy', 'true');
-  });
-
-  test('a hosted start that fails leaves both choices, so connecting their own is still offered', async () => {
-    mockTasks = starterTasks(false, false);
-    mockPost = () => Promise.reject(Object.assign(new Error('refused'), { response: { status: 409, data: { code: 'hosted_cap_reached' } } }));
-    renderThread({ messages: [welcome] });
-    fireEvent.click(await screen.findByTestId('get-started-run-hosted'));
-    await waitFor(() => expect(document.querySelector('.v2-chat__start-note--error')).not.toBeNull());
-    expect(screen.getByTestId('get-started-choice')).toBeInTheDocument();
-    expect(screen.getByTestId('get-started-connect')).toHaveTextContent('Connect your own agent');
-    expect(inked()).toEqual(['Run an agent here', 'Connect an agent I already use']);
   });
 
   test('an agent of theirs waiting to connect counts as picking bring-your-own', async () => {

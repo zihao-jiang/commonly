@@ -1,3 +1,4 @@
+import { copyText } from '../utils/copyText';
 import React, {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
@@ -51,7 +52,7 @@ import type { V2InviteTab } from './V2InviteModal';
 
 import { useV2ThreadState } from '../hooks/useV2ThreadState';
 import { useV2ThreadMentions } from '../hooks/useV2ThreadMentions';
-import { useWelcomeHostedStart, WELCOME_HOSTED_ACTION } from '../hooks/useWelcomeHostedStart';
+import { WELCOME_HOSTED_ACTION } from '../hooks/useWelcomeHostedStart';
 import { isHostedStart, type WelcomePick } from '../utils/welcomePick';
 import { isDefaultWorkspaceName } from '../utils/defaultWorkspacePod';
 import { buildThreadView, freezeOrphanReplyIds } from '../utils/threadView';
@@ -356,9 +357,6 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
   const [starterInviteLoading, setStarterInviteLoading] = useState(false);
   const [starterInviteError, setStarterInviteError] = useState<string | null>(null);
   const [starterInviteCopied, setStarterInviteCopied] = useState(false);
-  const [starterHostedAvailable, setStarterHostedAvailable] = useState(false);
-  const [starterHostedState, setStarterHostedState] = useState<'idle' | 'installing' | 'starting' | 'running'>('idle');
-  const [starterHostedError, setStarterHostedError] = useState<string | null>(null);
   const [agentDeliveryHint, setAgentDeliveryHint] = useState<{
     messageId: string;
     mentionHandle: string;
@@ -389,7 +387,6 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
   // have answered for, in this pod's mount. A read-only card shows only for a
   // message both have covered.
   const ownReadsCoverRef = useRef({ queue: new Set<string>(), waiting: new Set<string>() });
-  const starterHostedGenerationRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const mentionDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -422,7 +419,6 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
   // next pod look like it came from this composer.
   useLayoutEffect(() => {
     activePodIdRef.current = pod?._id || null;
-    starterHostedGenerationRef.current += 1;
     sentMessageIdRef.current = null;
     setSendFollowVersion((version) => version + 1);
   }, [pod?._id]);
@@ -533,21 +529,6 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
       setRenameSaving(false);
     }
   }, [api, detail, pod?._id, renameDraft, renameSaving, t]);
-  // F716: the agent the welcome just started joins the pod's agent list too.
-  // Without it the person's own agent's answer matches no agent row, so the
-  // workspace teammate card, the inspector's count and the hosted badge all
-  // waited for a reload. Only the agents are read again: a full refresh
-  // would reload the messages under the person.
-  const refreshDetailAgents = detail.refreshAgents;
-  const onHostedLive = useCallback(() => {
-    setAgentStatesReload((n) => n + 1);
-    void refreshDetailAgents?.();
-  }, [refreshDetailAgents]);
-  const hostedStart = useWelcomeHostedStart(api, { onLive: onHostedLive, onOpenPage: navigate });
-  // Walk 4 (2026-10-16): "Run an agent here" stayed under the welcome after
-  // the agent was live, an offer the beta's one slot can no longer honour.
-  const viewerHoldsHostedAgent = hostedStart.state?.status === 'live'
-    || agentStates.some((agent) => agent.isOwner && agent.hosted);
   const firstTaskProposalIds = messages
     .filter((message) => message.payload?.kind === 'starts'
       && message.payload.starts?.some((start) => start.action === 'add-first-task'))
@@ -603,7 +584,7 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
     // only, never a protocol-relative or absolute URL from a payload. A start
     // whose action this thread cannot perform is dropped rather than shown dead.
     const isUsableStart = (start: V2Start) => {
-      if (start.id === 'run-hosted' && viewerHoldsHostedAgent) return false;
+      if (isHostedStart(start) || start.id === 'run-hosted') return false;
       if (start.href !== undefined) return /^\/v2\/[^/\\]/.test(start.href);
       if (start.action === 'add-first-task') return viewerOwnsPod && Boolean(start.title);
       // Drawn by V2DailySchedule, which also says how the work runs without one.
@@ -643,28 +624,8 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
       });
     }
     return byMessage;
-  }, [messages, viewerId, onOpenInvite, viewerHoldsHostedAgent, viewerOwnsPod, addedFirstTaskMessages, pod?._id, t]);
-  // The PH walk (2026-11-14) found two first steps on one screen: the bar said
-  // "Connect your first agent" while Scout's filled key said "Run an agent
-  // here". Both now follow one pick, read from what the person did here: they
-  // started a hosted agent, or asked to connect their own (or made one that
-  // still waits to connect). With no pick, both offer the same two choices.
-  const welcomeHosted = useMemo(() => {
-    for (const [messageId, starts] of startsByMessageId) {
-      const start = starts.find(isHostedStart);
-      if (start) return { messageId, start };
-    }
-    return null;
-  }, [startsByMessageId]);
-  const welcomePick = useMemo<WelcomePick>(() => {
-    // A failed start is not a pick: the cap or an unconfigured runtime can
-    // refuse it, and the person still has connecting their own.
-    if ((hostedStart.state && hostedStart.state.status !== 'failed') || viewerHoldsHostedAgent) return 'hosted';
-    if (pendingConnectAgent) return 'byo';
-    if (viewerId && messages.some((message) => message.user_id === viewerId
-      && (message.content || '').trim() === CONNECT_START_LABEL)) return 'byo';
-    return null;
-  }, [hostedStart.state, viewerHoldsHostedAgent, pendingConnectAgent, viewerId, messages]);
+  }, [messages, viewerId, onOpenInvite, viewerOwnsPod, addedFirstTaskMessages, pod?._id, t]);
+  const welcomePick: WelcomePick = 'byo';
   // Only rows that render with their starts count: a flat message or a thread
   // root. A reply folded into a thread card renders without starts.
   const renderedStarts = useMemo(() => threadView.flatMap((item) => {
@@ -1221,9 +1182,6 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
     setStarterInviteError(null);
     setStarterInviteLoading(false);
     setStarterInviteCopied(false);
-    setStarterHostedAvailable(false);
-    setStarterHostedState('idle');
-    setStarterHostedError(null);
     if (!podId) {
       setJustCreatedPodId(null);
       return;
@@ -1279,91 +1237,12 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
     && !firstRunVisible,
   );
 
-  useEffect(() => {
-    if (!starterPanelVisible) return undefined;
-    let active = true;
-    void api.get<{ configured: boolean }>('/api/hosted/pod-start-availability').then((availability) => {
-      if (active) setStarterHostedAvailable(availability.configured === true);
-    }).catch(() => {
-      if (active) setStarterHostedAvailable(false);
-    });
-    return () => { active = false; };
-  }, [api, starterPanelVisible]);
-
-  const startHostedInPod = useCallback(async () => {
-    if (!pod?._id || !starterHostedAvailable || starterHostedState !== 'idle') return;
-    const podId = pod._id;
-    const generation = starterHostedGenerationRef.current;
-    const isActive = () => activePodIdRef.current === podId
-      && starterHostedGenerationRef.current === generation;
-    const handle = (currentUser?.username || 'my-agent').toLowerCase()
-      .replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 35) || 'my-agent';
-    // The pod id makes the global agent name stable across a retry and unique
-    // when the same person starts an agent in another pod.
-    const agentName = `${handle}-${podId}`;
-    setStarterHostedState('installing');
-    setStarterHostedError(null);
-    try {
-      try {
-        await api.post('/api/registry/install', {
-          agentName,
-          podId,
-          scopes: [
-            'context:read', 'summaries:read', 'messages:write', 'messages:read',
-            'posts:write', 'posts:read', 'memory:read', 'memory:write',
-          ],
-          config: { runtime: { runtimeType: 'hosted' } },
-          displayName: `${pod.name} agent`,
-        });
-      } catch (error) {
-        if (!isActive()) return;
-        const data = (error as { response?: { data?: { error?: string } } }).response?.data;
-        if (!/already installed/i.test(data?.error || '')) throw error;
-      }
-      if (!isActive()) return;
-      setStarterHostedState('starting');
-      await api.post('/api/hosted/provision', { agentName });
-      if (!isActive()) return;
-      try { await detail.refresh(); } catch { /* the runtime can still start */ }
-      if (!isActive()) return;
-      // Provision acceptance does not prove the runtime is polling. Keep the
-      // status honest until the runtime reports ready (native) or a poll
-      // (Durable Object). Check immediately so a native start is one click.
-      for (let attempt = 0; attempt < 15; attempt += 1) {
-        if (!isActive()) return;
-        try {
-          const status = await api.get<{ runtime?: { ready?: boolean; lastPollAt?: number | null } }>(
-            `/api/hosted/status?agentName=${encodeURIComponent(agentName)}`,
-          );
-          if (!isActive()) return;
-          if (status.runtime?.ready || status.runtime?.lastPollAt) {
-            setStarterHostedState('running');
-            try { await detail.refresh(); } catch { /* status is still running */ }
-            return;
-          }
-        } catch {
-          if (!isActive()) return;
-          // A transient status read must not offer a second install.
-        }
-        if (attempt < 14) await new Promise((resolve) => { window.setTimeout(resolve, 4000); });
-      }
-      if (!isActive()) return;
-      setStarterHostedError(t('podChat.newPod.hostedSlow'));
-    } catch (error) {
-      if (!isActive()) return;
-      const data = (error as { response?: { data?: { error?: string; message?: string } }; message?: string });
-      setStarterHostedState('idle');
-      setStarterHostedError(data.response?.data?.message || data.response?.data?.error || t('podChat.newPod.hostedError'));
-    }
-  }, [api, currentUser?.username, detail, pod, starterHostedAvailable, starterHostedState, t]);
-
   const handleStarterInviteCopy = useCallback(async () => {
     if (starterInviteLoading) return;
     const url = starterInviteUrl || (pod?._id ? await generateStarterInvite(pod._id) : null);
     if (!url) return;
     try {
-      await navigator.clipboard.writeText(url);
-      setStarterInviteCopied(true);
+      setStarterInviteCopied(await copyText(url));
     } catch {
       // The read-only field remains selectable for manual copy.
     }
@@ -2924,11 +2803,6 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
               : `/v2/agents/byo?pod=${encodeURIComponent(pod._id)}`)}
             onFirstTask={startFirstTask}
             pick={welcomePick}
-            onRunHosted={welcomeHosted ? () => {
-              recordWelcomeStart(welcomeHosted.start, pod._id);
-              void hostedStart.run(welcomeHosted.messageId, welcomeHosted.start);
-            } : undefined}
-            hostedStarting={hostedStart.state?.status === 'starting'}
             onOpenBoard={() => navigate(`/v2/pods/${pod._id}/board`)}
           />
         )}
@@ -2989,16 +2863,11 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
                 }).finally(() => { addingFirstTaskRef.current.delete(messageId); });
                 return;
               }
-              if (start.action === WELCOME_HOSTED_ACTION && viewerOwnsPod) {
-                void hostedStart.run(messageId, start);
-                return;
-              }
               if (start.href) { navigate(start.href); return; }
               if (start.action === 'invite') { onOpenInvite?.(PEOPLE_INVITE_TAB); return; }
               void handleSend(start.label);
             }}
             startsDisabled={sending}
-            hostedStart={hostedStart.state}
             viewerOwnsPod={viewerOwnsPod}
             onQuoteNavigate={onQuoteNavigate}
             onDecisionRuled={handleDecisionRuled}
@@ -3015,15 +2884,11 @@ const V2Thread: React.FC<V2ThreadProps> = ({ detail, podsState, firstRunVisible 
             error={error}
             starterPanel={starterPanelVisible ? (
             <V2ThreadStarter
-              hostedAvailable={starterHostedAvailable}
-              hostedState={starterHostedState}
-              hostedError={starterHostedError}
               inviteUrl={starterInviteUrl}
               inviteLoading={starterInviteLoading}
               inviteError={starterInviteError}
               inviteCopied={starterInviteCopied}
               onDismiss={() => clearJustCreatedPod(pod._id)}
-              onRunHosted={() => { void startHostedInPod(); }}
               onBringOwn={() => navigate(`/v2/agents/byo?pod=${encodeURIComponent(pod._id)}`)}
               onCopyInvite={() => { void handleStarterInviteCopy(); }}
               onRetryInvite={() => { void handleStarterInviteCopy(); }}

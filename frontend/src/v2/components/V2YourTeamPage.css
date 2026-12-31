@@ -60,8 +60,7 @@
 }
 
 /* Live behaviour and states the frame does not draw, kept working with prod's values. */
-.v2-team .v2-team__byo:hover, .v2-team .v2-team-card__talk:hover { background: var(--v2-surface-hover); }
-.v2-team .v2-team__hire:disabled { opacity: 0.5; cursor: default; }
+.v2-team .v2-team-card__talk:hover { background: var(--v2-surface-hover); }
 .v2-team .v2-team-card__talk:disabled { color: var(--v2-text-placeholder); cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .v2-team .v2-team-card__status--working .v2-team-card__dot { animation: none; }
