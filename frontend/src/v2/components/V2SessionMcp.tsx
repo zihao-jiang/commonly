@@ -41,7 +41,65 @@ const CopyBlock = ({ value, label }: { value: string; label: string }) => {
   );
 };
 
-function Handoff({ access, podName, reset }: { access: Access; podName: string; reset: () => void }) {
+function ReceiveMessages({ access, origin, privatePod }: { access: Access; origin: string; privatePod: boolean }) {
+  const { t } = useTranslation();
+  const [mode, setMode] = useState('digest');
+  const [download, setDownload] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const saveReceiver = async () => {
+    setDownload('pending');
+    try {
+      const response = await fetch('/commonly-inbox.mjs', { cache: 'no-store', credentials: 'omit', redirect: 'error' });
+      if (!response.ok) throw Error('Receiver unavailable');
+      const source = await response.text();
+      if (!source.startsWith('// Opt-in Commonly CAP receiver.')) throw Error('Unexpected response');
+      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'commonly-inbox.mjs';
+        link.click();
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+      setDownload('idle');
+    } catch {
+      setDownload('failed');
+    }
+  };
+  const instruction = t('sessionMcp.receivePrompt', {
+    name: access.name, pod: access.podId, instance: access.instanceId, url: origin, mode,
+  });
+  return (
+    <section className="mcps-panel" id="inbox" aria-labelledby="receive-title">
+      <h2 id="receive-title">{t('sessionMcp.receive')}</h2>
+      {!privatePod ? <p>{t('sessionMcp.privateOnly')}</p> : (
+        <>
+          <p>{t('sessionMcp.receiverHelp')}</p>
+          <label>{t('sessionMcp.delivery')}
+            <select value={mode} onChange={event => setMode(event.target.value)}>
+              {['digest', 'mentions', 'all', 'inbox'].map(value => (
+                <option key={value} value={value}>{t(`sessionMcp.deliveryModes.${value}`)}</option>
+              ))}
+            </select>
+          </label>
+          <p className="mcps-warning">{t(mode === 'inbox' ? 'sessionMcp.localOnly' : 'sessionMcp.cost')}</p>
+          <div className="mcps-row">
+            <button className="v2p-b v2p-b-s" type="button" onClick={saveReceiver} disabled={download === 'pending'}>
+              {t('sessionMcp.downloadReceiver')}
+            </button>
+            {download === 'failed' && <p role="alert">{t('sessionMcp.downloadFailed')}</p>}
+          </div>
+          <CopyBlock key={mode} value={instruction} label={t('sessionMcp.receiveCopy')} />
+          <p>{t('sessionMcp.receiveCheck')}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Handoff({ access, podName, reset, privatePod }: {
+  access: Access; podName: string; reset: () => void; privatePod: boolean;
+}) {
   const { t } = useTranslation();
   const api = useV2Api();
   const [kind, setKind] = useState<'json' | 'toml'>('toml');
@@ -133,6 +191,7 @@ function Handoff({ access, podName, reset }: { access: Access; podName: string; 
               {path && !absolute && <p role="alert">{t('sessionMcp.invalidPath')}</p>}
             </details>
           </section>
+          <ReceiveMessages access={access} origin={origin} privatePod={privatePod} />
         </>
       )}
     </div>
@@ -216,7 +275,10 @@ const SessionForm = ({ params, owner, reset }: { params: URLSearchParams; owner:
     }
   };
 
-  if (access && target) return <Handoff access={access} podName={target.name} reset={reset} />;
+  if (access && target) {
+    const privatePod = target.publicRead === false && target.communityListed === false && target.joinPolicy === 'invite-only';
+    return <Handoff access={access} podName={target.name} reset={reset} privatePod={privatePod} />;
+  }
   return (
     <div className="mcps-layout">
       <form className="mcps-panel" onSubmit={start}>

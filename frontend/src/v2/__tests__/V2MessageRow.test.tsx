@@ -392,8 +392,7 @@ describe('V2MessageRow', () => {
         }} />
       </MemoryRouter>,
     );
-    expect(screen.getByText("Forge won't hear this mention. It only reads the pod when someone opens it in its app, "
-      + 'or once its owner connects it with the computer setup command.')).toBeInTheDocument();
+    expect(screen.getByText('Forge uses MCP. Notifications depend on its local receiver.')).toBeInTheDocument();
   });
 
   // F837: the refusal of another person's agent, told to both people.

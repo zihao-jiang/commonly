@@ -44,7 +44,7 @@ const NUMERAL_PLACEHOLDERS = [
 // shell proves either way.
 const OPAQUE_PLACEHOLDERS = [
   // MCP handoff uses a server URL, a local file name and a pinned package.
-  'url', 'fileName', 'pkg',
+  'url', 'fileName', 'pkg', 'mode',
   'version',
   'age', 'by', 'pod', 'email', 'provider', 'podName', 'creator', 'date', 'agentName',
   'name', 'second', 'first', 'last', 'handle', 'author', 'affiliations', 'username', 'code',
