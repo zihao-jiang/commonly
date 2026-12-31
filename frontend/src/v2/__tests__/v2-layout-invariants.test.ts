@@ -2081,13 +2081,13 @@ describe('v2 layout invariants (CSS rule presence)', () => {
     expect(ruleBody(teamCss, '.v2-team .v2-team-card__mark--needsYou')).toContain('var(--v2-accent)');
     expect(ruleBody(teamCss, '.v2-team .v2-team-card__mark--working')).toContain('var(--v2-text-primary)');
     expect(ruleBody(teamCss, '.v2-team .v2-team-card__mark--idle')).toContain('var(--v2-border-soft)');
-    // Rulings 11-04: Hire and Answer are the v2p ink key (.v2p-b-p), Talk and
-    // Bring your own the plain key (.v2p-b-s), both at the small size; the page
+    // Rulings 11-04: Session setup and Answer are the v2p ink key (.v2p-b-p), Talk and
+    // the extra setup card the plain key (.v2p-b-s), both at the small size; the page
     // sheet no longer draws its own keys.
-    expect(yourTeamPage).toContain('className="v2p-b v2p-b-p v2p-b-sm v2-team__hire"');
+    expect(yourTeamPage).toContain('className="v2p-b v2p-b-p v2p-b-sm v2-team__byo"');
     expect(yourTeamPage).toContain('className="v2p-b v2p-b-p v2p-b-sm v2-team-card__answer"');
     expect(yourTeamPage).toContain('className="v2p-b v2p-b-s v2p-b-sm v2-team-card__talk"');
-    expect(yourTeamPage).toContain('className="v2p-b v2p-b-s v2p-b-sm v2-team__byo"');
+    expect(yourTeamPage).toContain('className="v2p-b v2p-b-s v2p-b-sm v2-team-card__talk"');
     expect(teamCss).not.toMatch(/\.v2-team__hire, \.v2-team \.v2-team-card__answer \{/);
     expect(ruleBody(teamCss, '.v2-team .v2-team-card__status')).toContain('var(--v2-font-mono)');
     // ux-lead 66246: the ask wraps, the name is display-18, the mark is 600,
@@ -6319,7 +6319,7 @@ describe('Your team lifted from the d215 frame (R06)', () => {
   test('the keyed controls stay class-only so the shared focus ring outranks their shadow', () => {
     expect(teamCss).not.toMatch(/button\.v2-team(__byo|__hire|-card__answer|-card__talk|-card__mark)/);
     // The keys are the v2p primitives, whose own :focus-visible ring outranks the key shadow.
-    expect(team).toContain('v2p-b v2p-b-s v2p-b-sm v2-team__byo');
+    expect(team).toContain('v2p-b v2p-b-s v2p-b-sm v2-team-card__talk');
   });
 
   test('on a phone, every drawn act and the avatar mark are 44px', () => {
@@ -6608,12 +6608,12 @@ describe('secondary pages on the reference grammar (ui-audit-1104 findings 2–8
     for (const decl of ['flex: 1 1 auto', 'min-height: 0', 'display: flex', 'flex-direction: column']) expect(legacy).toContain(decl);
     const scroll = ruleBody(v2, '.v2-feature__scroll');
     for (const decl of ['flex: 1 1 auto', 'min-height: 0']) expect(scroll).toContain(decl);
-    // d215 draws Connect's and BYO's lead as the head's "i" hint at 1440 and 390,
-    // so neither page prints an intro line.
-    expect(app).toContain("<V2FeaturePage title={t('common.pageTitle.connect')} hint={t('connect.intro')}>");
-    expect(read('../components/V2AgentBYO.tsx')).toMatch(/\n\s*hint=\{/);
-    expect(read('../components/V2AgentBYO.tsx')).not.toContain('v2-byo__intro');
-    expect(read('../components/V2ConnectPage.tsx')).not.toContain('v2-connect__intro');
+    expect(app.match(/element=\{<V2SessionMcp \/>\}/g)).toHaveLength(2);
+    expect(read('../components/V2SessionMcp.tsx')).toContain('v2-feature--session-mcp');
+    const css = read('../components/V2SessionMcp.css');
+    expect(css).toContain('grid-template-columns: minmax(0,1fr)');
+    expect(css).toContain('min-height: 44px');
+    expect(css).toContain('overflow-wrap: anywhere');
   });
 
   test('finding 5: every v2p key and segment is 44px tall on a phone', () => {

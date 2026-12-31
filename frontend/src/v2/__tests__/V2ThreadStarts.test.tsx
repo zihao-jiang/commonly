@@ -7,7 +7,7 @@
 // can take the offer away before it is seen.
 import React, { useEffect, useState } from 'react';
 import {
-  act, cleanup,
+  cleanup,
   fireEvent, render, screen, waitFor, within,
 } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -226,21 +226,22 @@ describe('V2Thread — a first message that asks nothing', () => {
     payload: { kind: 'starts', starts: [...extra, { id: 'ask-scout', label: ASK }, ...welcome.payload.starts] },
   });
 
-  test('where no hosted start is offered, the ask start is the one ink key', () => {
+  test('the session connection is the primary action even before an agent joins', () => {
     renderThread([withAsk()]);
     const primary = startsGroup().querySelectorAll('.v2-chat__start--primary');
     expect(primary).toHaveLength(1);
-    expect(primary[0]).toHaveTextContent(ASK);
+    expect(primary[0]).toHaveTextContent(CONNECT);
   });
 
   const HOSTED = { id: 'run-hosted', label: 'Run an agent here', href: '/v2/agents/byo?pod=pod-1&mode=hosted', action: 'run-hosted' };
 
-  test('before any pick, hosting and connecting are equal ink keys, first in the row, and the ask start is bordered', () => {
+  test('old hosted suggestions leave the existing-session action first', () => {
     renderThread([withAsk([HOSTED])]);
     const primary = [...startsGroup().querySelectorAll('.v2-chat__start--primary')].map((key) => key.textContent);
-    expect(primary).toEqual(['Run an agent here', 'Connect an agent I already use']);
+    expect(primary).toEqual([CONNECT]);
     const all = [...startsGroup().querySelectorAll('.v2-chat__start')].map((key) => key.textContent);
-    expect(all.slice(0, 2)).toEqual(primary);
+    expect(all[0]).toEqual(CONNECT);
+    expect(all).not.toContain(HOSTED.label);
   });
 
   test('after the person asks to connect their own, the hosted start stops competing and Bring your own is the ink key', async () => {
@@ -549,12 +550,12 @@ describe('Scout starts and the composer after a hosted agent goes live', () => {
     expect(screen.getByRole('button', { name: POD_START })).toBeInTheDocument();
   });
 
-  test('it stays while the viewer holds none, including when someone else does', async () => {
+  test('the hosted offer stays hidden for another user’s managed agent', async () => {
     agentStates([{ agentName: 'lee-agent', instanceId: 'default', state: 'reachable', isOwner: false, hosted: true }]);
     renderThread([welcomeWithHosted]);
     await waitFor(() => expect(axios.get)
       .toHaveBeenCalledWith(expect.stringContaining('/agent-states'), expect.anything()));
-    expect(await screen.findByRole('button', { name: HOSTED })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: HOSTED })).toBeNull();
   });
 
   // The real-browser walk caught what the test above could not: the pod
@@ -655,219 +656,22 @@ describe('Scout starts and the composer after a hosted agent goes live', () => {
 // welcome may run it is the server's call (services/welcomeHostedStart.ts);
 // these pin the thread's half: only the pod's creator runs it, a repeat click
 // gets the same agent, and anything refused falls back to the link.
-describe('"Run an agent here" runs in place on the owner\'s own welcome (TASK-290)', () => {
-  const axios = jest.requireMock('axios').default;
-  const HOSTED = 'Run an agent here';
-  const HREF = '/v2/agents/byo?pod=pod-1&mode=hosted';
-  const welcomeRunsHere = {
-    ...welcome,
-    payload: {
-      kind: 'starts',
-      starts: [
-        {
-          id: 'run-hosted', label: HOSTED, href: HREF, action: 'run-hosted', caps: { agentsPerUser: 1, turnsPerDay: 30 },
-        },
-        ...welcome.payload.starts,
-      ],
-    },
-  };
-  const NOTE = 'Nothing to install. It answers you here.';
-  const PLAN = { podId: 'pod-1', existing: null, agentName: 'maya-agent' };
-  const HELD = { podId: 'pod-1', existing: { agentName: 'maya-agent', instanceId: 'default', podId: 'pod-1' }, agentName: null };
-  const calls = (url) => axios.post.mock.calls.filter(([called]) => called === url);
-  // Answers by URL, consumed in order; { reject } answers with an error.
-  const answer = (routes) => {
-    axios.post.mockImplementation((url) => {
-      const next = (routes[url] || []).shift();
-      if (!next) return Promise.resolve({ data: {} });
-      return next.reject ? Promise.reject(next.reject) : Promise.resolve({ data: next });
-    });
-  };
-  const refusal = (status, data) => ({ reject: { response: { status, data } } });
-
-  beforeEach(() => { axios.post.mockClear(); });
-  afterEach(() => { axios.post.mockImplementation(() => Promise.resolve({ data: {} })); });
-
-  test('the welcome skips the beta limits even for older messages carrying caps', () => {
-    renderThread([welcomeRunsHere]);
-    const button = screen.getByRole('button', { name: HOSTED });
-    expect(button).not.toHaveAccessibleDescription();
-    expect(button).not.toHaveAttribute('aria-describedby');
-    expect(screen.queryByText('Beta: 1 hosted agent per account, 30 turns a day.')).not.toBeInTheDocument();
-  });
-
-  test('the welcome says what the hosted start gives back, under that start only', () => {
-    renderThread([welcomeRunsHere]);
-    const note = screen.getByText(NOTE);
-    const button = screen.getByRole('button', { name: HOSTED });
-    expect(button.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(note.previousElementSibling).toBe(button);
-  });
-
-  test('a hosted start that only links has no such note: nothing runs here on the click', () => {
+describe('Stored hosted offers in an MCP-only workspace', () => {
+  test.each(['owner', 'member'])('a %s never provisions a model from a stored card', (who) => {
+    const post = jest.requireMock('axios').default.post;
+    post.mockClear();
     renderThread([{
-      ...welcome,
-      payload: { kind: 'starts', starts: [{ id: 'run-hosted', label: HOSTED, href: HREF }] },
-    }]);
-    expect(screen.getByRole('button', { name: HOSTED })).toBeInTheDocument();
-    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
-  });
-
-  test('the note leaves once the click is under way', async () => {
-    let finish;
-    axios.post.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    renderThread([welcomeRunsHere]);
-    expect(screen.getByText(NOTE)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(screen.queryByText(NOTE)).not.toBeInTheDocument());
-    await act(async () => { finish({ data: PLAN }); });
-  });
-
-  test('a held agent answers the click with its running line, even when the start carries no limits', async () => {
-    answer({
-      '/api/hosted/welcome-start': [HELD],
-      '/api/hosted/provision': [{ ready: true }],
-    });
-    const noCaps = {
-      ...welcome,
-      payload: {
-        kind: 'starts',
-        starts: [{ id: 'run-hosted', label: HOSTED, href: HREF, action: 'run-hosted' }, ...welcome.payload.starts],
-      },
-    };
-    renderThread([noCaps]);
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    expect(await screen.findByText('maya-agent is listening.')).toHaveAttribute('role', 'status');
-    expect(calls('/api/registry/install')).toHaveLength(0);
-  });
-
-  test('one click installs and starts the agent in this pod, sends nothing, and the start goes away', async () => {
-    answer({
-      '/api/hosted/welcome-start': [PLAN],
-      '/api/registry/install': [{ success: true }],
-      '/api/hosted/provision': [{ ready: true }],
-    });
-    // A second payload with the same caps must not inherit this welcome's live note.
-    const otherStart = {
-      ...welcomeRunsHere,
-      id: 'other-start',
-      created_at: at(1),
-      user_id: 'u2',
-      user: { username: 'lee', isBot: false },
-    };
-    const sendSpy = renderThread([welcomeRunsHere, otherStart]);
-    fireEvent.click(screen.getAllByRole('button', { name: HOSTED })[0]);
-    expect(await screen.findByRole('button', { name: 'Starting…' })).toBeDisabled();
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Run an agent here|Starting/ })).not.toBeInTheDocument());
-    expect(screen.getByText('maya-agent is listening. Beta: 1 hosted agent per account, 30 turns a day.'))
-      .toHaveAttribute('role', 'status');
-    expect(screen.getAllByText('maya-agent is listening. Beta: 1 hosted agent per account, 30 turns a day.'))
-      .toHaveLength(1);
-
-    expect(calls('/api/hosted/welcome-start').map(([, body]) => body)).toEqual([{ messageId: 'welcome' }]);
-    expect(calls('/api/registry/install')).toHaveLength(1);
-    expect(calls('/api/registry/install')[0][1]).toMatchObject({
-      agentName: 'maya-agent', podId: 'pod-1', config: { runtime: { runtimeType: 'hosted' } },
-    });
-    expect(calls('/api/hosted/provision').map(([, body]) => body)).toEqual([{ agentName: 'maya-agent' }]);
-    expect(sendSpy).not.toHaveBeenCalled();
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
-    expect(screen.getAllByRole('button', { name: CONNECT })).toHaveLength(2);
-  });
-
-  test('a double click starts one agent', async () => {
-    answer({
-      '/api/hosted/welcome-start': [PLAN],
-      '/api/registry/install': [{ success: true }],
-      '/api/hosted/provision': [{ ready: true }],
-    });
-    renderThread([welcomeRunsHere]);
-    const button = screen.getByRole('button', { name: HOSTED });
-    fireEvent.click(button);
-    fireEvent.click(button);
-    await waitFor(() => expect(calls('/api/hosted/provision')).toHaveLength(1));
-    expect(calls('/api/hosted/welcome-start')).toHaveLength(1);
-    expect(calls('/api/registry/install')).toHaveLength(1);
-  });
-
-  test.each([
-    ['the existing install', refusal(400, { error: 'Agent already installed in this pod' })],
-    ['the cap', refusal(403, { code: 'hosted_cap_reached', cap: 1 })],
-  ])('when another tab got there first, %s answers with that agent: this click starts it, with no error', async (_label, installAnswer) => {
-    answer({
-      '/api/hosted/welcome-start': [PLAN, HELD],
-      '/api/registry/install': [installAnswer],
-      '/api/hosted/provision': [{ ready: true }],
-    });
-    renderThread([welcomeRunsHere]);
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Run an agent here|Starting/ })).not.toBeInTheDocument());
-    expect(calls('/api/registry/install')).toHaveLength(1);
-    expect(calls('/api/hosted/provision').map(([, body]) => body)).toEqual([{ agentName: 'maya-agent', instanceId: 'default' }]);
-    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  test('a person who did not create the pod gets the link, and nothing is started', () => {
-    renderThread([welcomeRunsHere], jest.fn(), { pod: { ...OWN_POD, createdBy: { _id: 'u2' } } });
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    expect(screen.getByTestId('location')).toHaveTextContent(HREF);
-    expect(axios.post).not.toHaveBeenCalled();
-  });
-
-  test('a person who did not create the pod gets no note: their click leaves for the page', () => {
-    renderThread([welcomeRunsHere], jest.fn(), { pod: { ...OWN_POD, createdBy: { _id: 'u2' } } });
-    expect(screen.getByRole('button', { name: HOSTED })).toBeInTheDocument();
-    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
-  });
-
-  test('the creator gets the note with a populated creator too', () => {
-    renderThread([welcomeRunsHere], jest.fn(), { pod: { ...OWN_POD, createdBy: { _id: 'u1' } } });
-    expect(screen.getByText(NOTE)).toBeInTheDocument();
-  });
-
-  test('the owner is recognised from a populated creator too', async () => {
-    answer({ '/api/hosted/welcome-start': [refusal(503, { code: 'hosted_runtime_unconfigured' })] });
-    renderThread([welcomeRunsHere], jest.fn(), { pod: { ...OWN_POD, createdBy: { _id: 'u1', username: 'maya' } } });
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(calls('/api/hosted/welcome-start')).toHaveLength(1));
-  });
-
-  test('a start the server will not run here opens the page instead', async () => {
-    answer({ '/api/hosted/welcome-start': [refusal(403, { code: 'not_welcome_start' })] });
-    renderThread([welcomeRunsHere]);
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(HREF));
-    expect(calls('/api/registry/install')).toHaveLength(0);
-  });
-
-  test('a name the install refuses opens the page, where a name can be chosen', async () => {
-    answer({
-      '/api/hosted/welcome-start': [PLAN, PLAN],
-      '/api/registry/install': [refusal(409, { code: 'agent_name_taken', error: 'taken' })],
-    });
-    renderThread([welcomeRunsHere]);
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(HREF));
-    expect(calls('/api/hosted/provision')).toHaveLength(0);
-  });
-
-  test('a failure says why under the button, and the button can be pressed again', async () => {
-    answer({
-      '/api/hosted/welcome-start': [PLAN, PLAN],
-      '/api/registry/install': [refusal(503, { code: 'hosted_runtime_unconfigured' })],
-    });
-    renderThread([welcomeRunsHere]);
-    fireEvent.click(screen.getByRole('button', { name: HOSTED }));
-    expect(await screen.findByRole('alert')).toHaveTextContent("Hosting isn't available on this instance yet.");
-    expect(screen.getByRole('button', { name: HOSTED })).toBeEnabled();
-    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
-    expect(calls('/api/hosted/provision')).toHaveLength(0);
+      ...welcome, payload: { kind: 'starts', starts: [
+        { id: 'run-hosted', action: 'run-hosted', label: 'Run an agent here', href: '/v2/agents/byo?mode=hosted' },
+        ...welcome.payload.starts,
+      ] },
+    }], who === 'owner' ? {} : { createdBy: 'another-user' });
+    expect(screen.queryByRole('button', { name: 'Run an agent here' })).toBeNull();
+    expect(screen.getByRole('button', { name: CONNECT })).toBeInTheDocument();
+    expect(post.mock.calls.filter(([url]) => /hosted|registry/.test(url))).toEqual([]);
   });
 });
 
-// TASK-550: the start buttons show zh-CN labels by id, while the click still
-// sends the English label Scout matches on. This pins both halves.
 describe("V2Thread — Scout's starts under zh-CN", () => {
   beforeAll(async () => {
     await i18nReady;
@@ -891,7 +695,7 @@ describe("V2Thread — Scout's starts under zh-CN", () => {
     await waitFor(() => expect(sendSpy).toHaveBeenCalledWith(CONNECT, 'text', undefined, undefined));
   });
 
-  test('the hosted start carries its note in zh-CN', async () => {
+  test('the old hosted offer and note are absent in zh-CN', async () => {
     await i18n.changeLanguage('zh-CN');
     renderThread([{
       ...welcome,
@@ -900,7 +704,8 @@ describe("V2Thread — Scout's starts under zh-CN", () => {
         starts: [{ id: 'run-hosted', label: 'Run an agent here', href: '/v2/agents/byo?pod=pod-1&mode=hosted', action: 'run-hosted' }],
       },
     }]);
-    expect(screen.getByText('不用安装，它就在这里回复你。')).toBeInTheDocument();
+    expect(screen.queryByText('不用安装，它就在这里回复你。')).toBeNull();
+    expect(screen.queryByText('在这里运行智能体')).toBeNull();
   });
 });
 

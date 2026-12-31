@@ -2,15 +2,11 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface V2ThreadStarterProps {
-  hostedAvailable: boolean;
-  hostedState: 'idle' | 'installing' | 'starting' | 'running';
-  hostedError: string | null;
   inviteUrl: string;
   inviteLoading: boolean;
   inviteError: string | null;
   inviteCopied: boolean;
   onDismiss: () => void;
-  onRunHosted: () => void;
   onBringOwn: () => void;
   onCopyInvite: () => void;
   onRetryInvite: () => void;
@@ -21,15 +17,11 @@ interface V2ThreadStarterProps {
  * message list does not own pod creation, invite issuance, or focus control.
  */
 const V2ThreadStarter: React.FC<V2ThreadStarterProps> = ({
-  hostedAvailable,
-  hostedState,
-  hostedError,
   inviteUrl,
   inviteLoading,
   inviteError,
   inviteCopied,
   onDismiss,
-  onRunHosted,
   onBringOwn,
   onCopyInvite,
   onRetryInvite,
@@ -53,18 +45,8 @@ const V2ThreadStarter: React.FC<V2ThreadStarterProps> = ({
         </button>
       </div>
       <div className="v2-chat__new-pod-actions">
-        {hostedAvailable && (
-          <button
-            type="button"
-            className="v2-chat__new-pod-action v2-chat__new-pod-action--hosted"
-            onClick={onRunHosted}
-            disabled={hostedState !== 'idle'}
-          >
-            {hostedState === 'idle' ? t('podChat.newPod.runHere') : t(`podChat.newPod.hosted.${hostedState}`)}
-          </button>
-        )}
         <button type="button" className="v2-chat__new-pod-action" onClick={onBringOwn}>
-          {t('podChat.newPod.bringOwn')}
+          {t('sessionMcp.title')}
         </button>
         <div className="v2-chat__new-pod-action v2-chat__new-pod-action--invite">
           <div className="v2-chat__new-pod-action-title">{t('podChat.newPod.inviteTitle')}</div>
@@ -94,7 +76,6 @@ const V2ThreadStarter: React.FC<V2ThreadStarterProps> = ({
           )}
         </div>
       </div>
-      {hostedError && <div className="v2-chat__new-pod-error" role="alert">{hostedError}</div>}
     </section>
   );
 };

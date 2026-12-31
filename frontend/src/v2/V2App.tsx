@@ -59,8 +59,7 @@ const V2AgentSettingsPage = React.lazy(() => import('./agents/V2AgentSettingsPag
 const V2AgentMemory = React.lazy(() => import('./agents/V2AgentMemory'));
 const V2AgentAccessPage = React.lazy(() => import('./agents/V2AgentAccessPage'));
 const V2PersonProfile = React.lazy(() => import('./components/V2PersonProfile'));
-const V2AgentBYO = React.lazy(() => import('./components/V2AgentBYO'));
-const V2ConnectPage = React.lazy(() => import('./components/V2ConnectPage'));
+const V2SessionMcp = React.lazy(() => import('./components/V2SessionMcp'));
 const ConnectorsPage = React.lazy(() => import('./connectors/ConnectorsPage'));
 const V2PodBoard = React.lazy(() => import('./components/V2PodBoard'));
 const V2RunTrace = React.lazy(() => import('./components/V2RunTrace'));
@@ -368,7 +367,7 @@ const V2App: React.FC = () => {
                 />
                 <Route
                   path="agents/byo"
-                  element={<V2AgentBYO />}
+                  element={<V2SessionMcp />}
                 />
                 <Route
                   path="agents/:agentName/:instanceId"
@@ -384,7 +383,7 @@ const V2App: React.FC = () => {
                 />
                 <Route
                   path="connect"
-                  element={<V2FeaturePage title={t('common.pageTitle.connect')} hint={t('connect.intro')}><V2ConnectPage /></V2FeaturePage>}
+                  element={<V2SessionMcp />}
                 />
                 <Route
                   path="connectors"

@@ -1,3 +1,4 @@
+import { copyText } from '../utils/copyText';
 // V2InviteModal — shared invite UI mounted at V2Layout level so both the
 // thread starter invite action (V2Thread) and the inspector "+ Invite" button
 // can open the same modal. Two tabs: shareable links (people) and an agent
@@ -95,6 +96,7 @@ const V2InviteModal: React.FC<V2InviteModalProps> = ({
   const [revokingToken, setRevokingToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [addName, setAddName] = useState('');
   const [adding, setAdding] = useState(false);
@@ -213,7 +215,8 @@ const V2InviteModal: React.FC<V2InviteModalProps> = ({
   const handleCopy = useCallback(async (link: string, token: string) => {
     if (!link) return;
     try {
-      await navigator.clipboard.writeText(link);
+      setManual(false);
+      if (!await copyText(link)) { setManual(true); return; }
       trackUsage('invite-copy', { props: { via: 'link' }, podId });
       setCopiedToken(token);
       setTimeout(() => setCopiedToken((current) => (current === token ? null : current)), 1500);
@@ -435,11 +438,11 @@ const V2InviteModal: React.FC<V2InviteModalProps> = ({
               </section>
             </>
           )}
+          {manual && tab !== 'agent' && <p role="status">{t('sessionMcp.manualLink')}</p>}
           {tab === 'agent' && (
             <>
-              {/* Note `?pod=` — V2AgentBYO reads `pod`, not `podId`. */}
               <p className="v2-modal__hint">
-                {t('inviteModal.agentHint')}
+                {t('sessionMcp.stepPaste')}
               </p>
               <button
                 type="button"

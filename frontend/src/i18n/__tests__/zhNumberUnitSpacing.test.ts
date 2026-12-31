@@ -43,6 +43,8 @@ const NUMERAL_PLACEHOLDERS = [
 // subject of this rule — neither is `projects`, whose value no consumer in the
 // shell proves either way.
 const OPAQUE_PLACEHOLDERS = [
+  // MCP handoff uses a server URL, a local file name and a pinned package.
+  'url', 'fileName', 'pkg',
   'version',
   'age', 'by', 'pod', 'email', 'provider', 'podName', 'creator', 'date', 'agentName',
   'name', 'second', 'first', 'last', 'handle', 'author', 'affiliations', 'username', 'code',

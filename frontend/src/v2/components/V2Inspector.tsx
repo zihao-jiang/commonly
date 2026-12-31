@@ -179,16 +179,18 @@ const agentState = (
   agent: V2Agent,
   attention: V2AttentionItem[],
   tasks: TaskItem[],
-): { kind: 'needs-you' | 'working' | 'not-connected' | 'idle'; title?: string; titleText?: AttentionTextRef } => {
+): { kind: 'needs-you' | 'working' | 'not-connected' | 'on-demand' | 'idle'; title?: string; titleText?: AttentionTextRef } => {
   const request = attention.find((item) => matchesAgent(agent, item.actorName));
   if (request) return { kind: 'needs-you', title: request.title, titleText: request.i18n?.title };
 
-  if (agent.connection?.state === 'never') return { kind: 'not-connected' };
+  const onDemand = agent.runtime?.listens === false && agent.connection?.state !== 'revoked';
+  if (!onDemand && agent.connection?.state === 'never') return { kind: 'not-connected' };
 
   const task = tasks.find((item) => isWorkingTask(item) && matchesAgent(agent, item.assignee));
   if (task) return { kind: 'working', title: task.title };
 
   if (agent.status === 'working') return { kind: 'working' };
+  if (onDemand) return { kind: 'on-demand' };
   return { kind: 'idle' };
 };
 
@@ -366,6 +368,7 @@ const V2Inspector: React.FC<V2InspectorProps> = ({ detail, currentUserId, onPodC
     }
     if (state.kind === 'working' && state.title) return t('inspector.workspace.agentStatus.workingTask', { title: state.title });
     if (state.kind === 'working') return t('inspector.workspace.agentStatus.working');
+    if (state.kind === 'on-demand') return t('sessionMcp.mode');
     if (state.kind === 'not-connected') return t('agentConnection.never');
     return t('inspector.workspace.agentStatus.idle');
   };

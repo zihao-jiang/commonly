@@ -144,7 +144,7 @@ describe('dark-safe surfaces (TASK-681)', () => {
   test('ink primary buttons take theme tokens, never a literal colour', () => {
     // Rulings 11-04: Your team's Hire and Answer are the v2p ink key
     // (.v2p-b-p), the --v2-fill-* gradient with --v2-on-fill text.
-    expect(rd('../components/V2YourTeamPage.tsx')).toContain('v2p-b v2p-b-p v2p-b-sm v2-team__hire');
+    expect(rd('../components/V2YourTeamPage.tsx')).toContain('v2p-b v2p-b-p v2p-b-sm v2-team__byo');
     const css = rd('../primitives/primitives.css');
     const rule = css.match(/\n\.v2p-b-p \{[^}]*\}/);
     expect(rule?.[0]).toContain('background: linear-gradient(180deg, var(--v2-fill-a), var(--v2-fill-b))');
@@ -159,7 +159,7 @@ describe('dark-safe surfaces (TASK-681)', () => {
       ['color', 'var(--v2-on-fill)'],
     ]);
     // Your team's own sheet adds no colour to the ink keys.
-    expect(rd('../components/V2YourTeamPage.css')).not.toMatch(/v2-team__hire[^{]*\{[^}]*(?:background|color):/);
+    expect(rd('../components/V2YourTeamPage.css')).not.toMatch(/v2-team__byo[^{]*\{[^}]*(?:background|color):/);
   });
   test('the board drawer scrim is --v2-scrim', () => {
     // S4: the board's rules live in its own sheet; the scrim backs the phone sheet.
