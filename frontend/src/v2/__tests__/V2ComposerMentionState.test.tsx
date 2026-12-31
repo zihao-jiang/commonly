@@ -259,14 +259,14 @@ describe('V2Composer mention-state honesty (#891 surface 1)', () => {
       target: { value: '@sam' },
     });
     const option = await screen.findByRole('option');
-    expect(option.textContent).toContain("opens in its app, won't hear mentions");
+    expect(option.textContent).toContain("MCP notifications depend on its receiver");
 
     fireEvent.change(screen.getByPlaceholderText(/message my workspace/i), {
       target: { value: '@sam-agent can you look' },
     });
     const warning = await screen.findByTestId('mention-state-warning');
-    expect(warning.textContent).toContain('only reads the pod when you open it in its app');
-    expect(warning.textContent).toContain('commonly agent run sam-agent');
+    expect(warning.textContent).toContain('uses MCP. Set up its receiver');
+    expect(warning.textContent).not.toContain('commonly agent run sam-agent');
     expect(warning.textContent).not.toContain("isn't connected");
   });
 
@@ -282,7 +282,7 @@ describe('V2Composer mention-state honesty (#891 surface 1)', () => {
       target: { value: '@sam-agent can you look' },
     });
     const warning = await screen.findByTestId('mention-state-warning');
-    expect(warning.textContent).toContain('only reads the pod when you open it in its app');
+    expect(warning.textContent).toContain('uses MCP. Set up its receiver');
     expect(warning.textContent).not.toContain('commonly agent run');
     expect(warning.querySelector('a')).not.toBeNull();
   });
@@ -298,7 +298,7 @@ describe('V2Composer mention-state honesty (#891 surface 1)', () => {
       target: { value: '@sam-agent ping' },
     });
     const warning = await screen.findByTestId('mention-state-warning');
-    expect(warning.textContent).toBe("@sam-agent won't hear this mention. It only reads the pod when its owner opens it in its app.");
+    expect(warning.textContent).toBe("@sam-agent uses MCP. Notifications depend on its local receiver.");
   });
 
   test('a listening agent draws no warning at all', async () => {

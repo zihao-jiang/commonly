@@ -19,7 +19,7 @@ const mockToken = ['cm', 'agent', 'example'].join('_');
 function setup(rows: unknown[] = [], keys: unknown[] = [accessKey], query = '?pod=p1&name=reviewer') {
   mockApi.get.mockImplementation(async (path: string) => {
     if (path === '/api/pods') return [
-      { _id: 'p1', name: 'Design', type: 'team', joinPolicy: 'invite-only' },
+      { _id: 'p1', name: 'Design', type: 'team', joinPolicy: 'invite-only', publicRead: false, communityListed: false },
       { _id: 'p2', name: 'QA', type: 'chat' },
       { _id: 'p3', name: 'DM', type: 'agent-room' },
     ];
@@ -155,4 +155,26 @@ test('a name from a different pod cannot silently grant its old key membership',
   expect(mockApi.post).not.toHaveBeenCalled();
   fireEvent.change(screen.getByPlaceholderText('order-api'), { target: { value: 'other-name' } });
   expect(button).toBeEnabled();
+});
+
+test('notification instructions bind the existing identity and use no credential or model invocation', async () => {
+  setup([seat], [{ ...accessKey, lastUsedAt: createdAt }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'View connection' }));
+  expect(await screen.findByRole('button', { name: 'Download receiver' })).toBeEnabled();
+  const prompt = () => (screen.getByRole('textbox', { name: 'Copy receiver instructions' }) as HTMLTextAreaElement).value;
+  expect(prompt()).toContain('COMMONLY_POD_ID=p1');
+  expect(prompt()).toContain('COMMONLY_AGENT_NAME=reviewer');
+  expect(prompt()).toContain('digest');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Delivery' }), { target: { value: 'mentions' } });
+  expect(prompt()).toContain('mentions');
+  expect(prompt()).not.toContain(mockToken);
+  expect(prompt()).not.toContain('codex exec');
+  expect(mockApi.post).not.toHaveBeenCalled();
+});
+
+test('a shared pod without an invitation policy offers no receiver', async () => {
+  setup([seat], [accessKey], '?pod=p2&name=reviewer');
+  fireEvent.click(await screen.findByRole('button', { name: 'View connection' }));
+  expect(await screen.findByText(/Receiving requires a private/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Download receiver' })).toBeNull();
 });
